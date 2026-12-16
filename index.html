@@ -189,6 +189,38 @@
   .exam-row .mini{ font-size:11px; color:var(--ink-soft); margin:0 0 3px 2px; }
   .status-line{ margin-top:12px; font-size:12.5px; line-height:1.6; }
 
+  /* ---------- 응원 메모 ---------- */
+  .tab{ position:relative; }
+  .tab .dot{ position:absolute; top:6px; right:8px; width:7px; height:7px; border-radius:50%; background:var(--danger); }
+  .cheer-card{
+    position:relative; background: linear-gradient(150deg, #FFF6B8, #FFFDF6 70%); border:1.5px solid #F3E27A;
+    border-radius: var(--radius); padding:16px 16px 14px; box-shadow: var(--shadow); margin-bottom:14px;
+  }
+  .cheer-card .head{ display:flex; align-items:center; gap:8px; font-size:12px; font-weight:800; color:#8A7300; }
+  .cheer-card .new{ background:var(--danger); color:#fff; border-radius:999px; padding:1px 7px; font-size:10.5px; }
+  .cheer-card .body{ display:flex; gap:12px; align-items:flex-start; margin-top:8px; }
+  .cheer-card .stk{ font-size:34px; line-height:1; }
+  .cheer-card .txt{ font-size:15.5px; font-weight:700; line-height:1.55; color:var(--ink); white-space:pre-wrap; word-break:break-word; flex:1; }
+  .cheer-card .foot{ display:flex; justify-content:space-between; align-items:center; margin-top:10px; font-size:12px; color:var(--ink-soft); }
+  .heart-btn{
+    border:1.5px solid var(--line); background:#fff; border-radius:999px; padding:5px 12px; font-size:12.5px;
+    font-weight:800; color:var(--ink-soft); cursor:pointer;
+  }
+  .heart-btn.on{ background:#FBEAE6; border-color:#F2B8AE; color:var(--danger); }
+  .chip-row{ display:flex; flex-wrap:wrap; gap:7px; }
+  .pick-chip{
+    border:1.5px solid var(--line); background:#fff; padding:7px 12px; border-radius:999px;
+    font-size:13px; font-weight:700; color:var(--ink-soft); cursor:pointer;
+  }
+  .pick-chip.selected{ background:var(--forest-deep); border-color:var(--forest-deep); color:#fff; }
+  .stk-chip{ width:42px; height:42px; border-radius:12px; border:1.5px solid var(--line); background:#fff; font-size:21px; cursor:pointer; }
+  .stk-chip.selected{ border-color:var(--yellow); background:var(--yellow-soft); }
+  .phrase-chip{ border:1px dashed #D8CFB5; background:transparent; padding:5px 10px; border-radius:999px; font-size:12px; color:var(--ink-soft); cursor:pointer; }
+  .note-card{ background:var(--bg-card); border-radius:14px; padding:12px 14px; box-shadow:var(--shadow); margin-bottom:8px; display:flex; gap:10px; align-items:flex-start; }
+  .note-card .stk{ font-size:24px; line-height:1.1; }
+  .note-card .txt{ font-size:14px; line-height:1.55; white-space:pre-wrap; word-break:break-word; }
+  .note-card .meta{ font-size:11.5px; color:var(--ink-soft); margin-top:5px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+
   .toast{
     position:fixed; left:50%; bottom:calc(24px + env(safe-area-inset-bottom)); transform:translate(-50%,20px);
     background: var(--forest-dark); color:#fff; padding:10px 18px; border-radius:999px;
@@ -233,7 +265,14 @@ const K = {
   url:     "study-drive-url",
   key:     "study-drive-key",
   lastSync:"study-last-sync",
+  notes:   "study-notes",       // 응원 메모(캐시)
+  notePend:"study-notes-pending",
+  noteSeen:"study-notes-seen",  // 이 기기에서 이미 본 메모 ID
+  noteFrom:"study-notes-from",  // 이 기기에서 마지막으로 고른 보낸 사람
 };
+const STICKERS = ["💪","🌟","🍀","❤️","🔥","👏","🌈","🐣"];
+const PHRASES = ["오늘도 정말 수고했어!", "할 수 있어, 응원해 💛", "어제보다 한 걸음 더! 멋지다", "힘들면 잠깐 쉬어도 괜찮아", "결과보다 노력하는 네가 자랑스러워"];
+const CHEERS = ["오늘도 한 줄 기록하면 그게 실력이 돼요 🌱", "작은 공부가 쌓여 큰 힘이 돼요 💪", "천천히, 꾸준히가 제일 빨라요 🐢", "기록하는 습관, 정말 멋져요 ✨"];
 
 /* ---------- 한국 시간 날짜 도우미 ---------- */
 const KST_FMT = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Seoul", year:"numeric", month:"2-digit", day:"2-digit" });
@@ -262,13 +301,24 @@ let syncState = "idle";   // idle | busy | ok | err | key
 let syncing = false, syncAgain = false;
 let form = blankForm(todayStr());
 let editExams = null;
+let notes = load(K.notes, []);
+let notePend = load(K.notePend, { add: [], like: [], del: [] });
+let noteSeen = new Set(load(K.noteSeen, []));
+let noteForm = { from: load(K.noteFrom, "엄마"), custom: "", sticker: "💪", text: "" };
+let noteServerOld = false;   // 앱스 스크립트가 아직 메모 기능 이전 버전이면 true
 let draftConn = null;      // 설정 화면에서 입력 중인 주소·키     // 설정 화면에서 편집 중인 시험 목록
 
 function blankForm(date){ return { subject: null, content: "", target: "", actual: "", focus: 0, done: false, redo: false, note: "", date }; }
 function uid(){ return (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2,10)); }
 function connected(){ return !!(conn.url && conn.key); }
-function pendingCount(){ return pending.add.length + pending.del.length + (examsDirty ? 1 : 0); }
-function persist(){ save(K.entries, entries); save(K.pending, pending); save(K.exams, exams); save(K.examsDirty, examsDirty); }
+function pendingCount(){ return pending.add.length + pending.del.length + (examsDirty ? 1 : 0) + notePend.add.length + notePend.like.length + notePend.del.length; }
+function persist(){ save(K.entries, entries); save(K.pending, pending); save(K.exams, exams); save(K.examsDirty, examsDirty); save(K.notes, notes); save(K.notePend, notePend); }
+function sortedNotes(){ return notes.slice().sort((a,b) => (b.createdAt||0) - (a.createdAt||0)); }
+function unseenNotes(){ return notes.filter(n => !noteSeen.has(n.id)); }
+function markNotesSeen(){
+  if (!unseenNotes().length) return false;
+  notes.forEach(n => noteSeen.add(n.id)); save(K.noteSeen, [...noteSeen]); return true;
+}
 
 /* ---------- 구글 드라이브(시트) 동기화 ----------
    추가·삭제는 먼저 이 기기에 저장하고 「미전송 목록」에 넣어 둔 뒤 시트로 보냅니다.
@@ -289,9 +339,10 @@ async function syncNow(){
   const sentAdd = pending.add.slice();
   const sentDel = pending.del.slice();
   const sentExams = examsDirty ? exams.slice() : null;
+  const nAdd = notePend.add.slice(), nLike = notePend.like.slice(), nDel = notePend.del.slice();
   let ok = false;
   try{
-    const r = await api({ op: "sync", add: sentAdd, del: sentDel, exams: sentExams });
+    const r = await api({ op: "sync", add: sentAdd, del: sentDel, exams: sentExams, noteAdd: nAdd, noteLike: nLike, noteDel: nDel });
     if (r && r.ok){
       const sentA = new Set(sentAdd.map(e => e.id)), sentD = new Set(sentDel);
       pending.add = pending.add.filter(e => !sentA.has(e.id));
@@ -303,6 +354,17 @@ async function syncNow(){
       const server = (r.entries || []).filter(e => !del.has(e.id));
       const have = new Set(server.map(e => e.id));
       entries = server.concat(pending.add.filter(e => !have.has(e.id)));
+      if (Array.isArray(r.notes)){
+        noteServerOld = false;
+        const a = new Set(nAdd.map(n => n.id)), l = new Set(nLike), d = new Set(nDel);
+        notePend.add = notePend.add.filter(n => !a.has(n.id));
+        notePend.like = notePend.like.filter(id => !l.has(id));
+        notePend.del = notePend.del.filter(id => !d.has(id));
+        const nd = new Set(notePend.del), nl = new Set(notePend.like);
+        const sv = r.notes.filter(n => !nd.has(n.id)).map(n => nl.has(n.id) ? Object.assign({}, n, { liked: true }) : n);
+        const nh = new Set(sv.map(n => n.id));
+        notes = sv.concat(notePend.add.filter(n => !nh.has(n.id)));
+      } else noteServerOld = true;   // 옛 서버: 메모는 보내지 못한 채로 기기에 남겨 둠
       lastSync = Date.now(); save(K.lastSync, lastSync);
       syncState = "ok"; ok = true;
     } else {
@@ -395,6 +457,7 @@ function render(){
       <button class="tab" data-tab="add">기록하기</button>
       <button class="tab" data-tab="history">히스토리</button>
       <button class="tab" data-tab="stats">과목현황</button>
+      <button class="tab" data-tab="cheer">응원${unseenNotes().length ? `<span class="dot"></span>` : ""}</button>
       <button class="tab" data-tab="settings">설정</button>
     </nav>
 
@@ -402,6 +465,7 @@ function render(){
       <section class="tab-panel" id="panel-add">${renderAddForm()}</section>
       <section class="tab-panel" id="panel-history">${renderHistory()}</section>
       <section class="tab-panel" id="panel-stats">${renderStats()}</section>
+      <section class="tab-panel" id="panel-cheer">${renderCheer()}</section>
       <section class="tab-panel" id="panel-settings">${renderSettings()}</section>
     </main>
   `;
@@ -409,7 +473,7 @@ function render(){
   const it = document.getElementById("install-top");
   if (it) it.addEventListener("click", doInstall);
   switchTab(activeTab);
-  bindAddForm(); bindHistory(); bindSettings();
+  bindAddForm(); bindHistory(); bindCheer(); bindSettings();
   window.scrollTo(0, scrollY);
   if (focus){
     const el = document.getElementById(focus.id);
@@ -423,6 +487,7 @@ function syncLine(){
   if (!connected()) return `<span class="sync-dot"></span>구글 드라이브 연결 전 · 이 기기에만 저장 중`;
   if (syncState === "busy") return `<span class="sync-dot wait"></span>드라이브와 맞추는 중…`;
   if (syncState === "key") return `<span class="sync-dot err"></span>연결 키가 맞지 않아요 · 설정을 확인해 주세요`;
+  if (noteServerOld && notePend.add.length + notePend.like.length + notePend.del.length) return `<span class="sync-dot wait"></span>응원 메모는 앱스 스크립트를 새 버전으로 바꾸면 드라이브에 저장돼요`;
   if (n) return `<span class="sync-dot wait"></span>보내지 못한 변경 ${n}건 · 인터넷이 되면 자동으로 보내요`;
   if (syncState === "err") return `<span class="sync-dot err"></span>드라이브 연결 실패 · 기기에 저장된 기록을 보여 줘요`;
   const t = lastSync ? new Date(lastSync).toLocaleTimeString("ko-KR", { timeZone:"Asia/Seoul", hour:"2-digit", minute:"2-digit" }) : "";
@@ -434,10 +499,32 @@ function switchTab(name){
   document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
   document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
   document.getElementById("panel-" + name).classList.add("active");
+  if (name === "cheer" && markNotesSeen()){
+    const d = document.querySelector('.tab[data-tab="cheer"] .dot'); if (d) d.remove();
+  }
+}
+
+function cheerCardHTML(){
+  const n = sortedNotes()[0];
+  if (!n){
+    const t = CHEERS[Number(todayStr().slice(8)) % CHEERS.length];
+    return `<div class="cheer-card"><div class="head">💌 오늘의 응원</div><div class="body"><div class="stk">🌱</div><div class="txt">${esc(t)}</div></div></div>`;
+  }
+  const isNew = !noteSeen.has(n.id);
+  return `
+    <div class="cheer-card">
+      <div class="head">💌 ${esc(n.from || "가족")}의 응원 메모 ${isNew ? `<span class="new">NEW</span>` : ""}</div>
+      <div class="body"><div class="stk">${esc(n.sticker || "💛")}</div><div class="txt">${esc(n.text)}</div></div>
+      <div class="foot">
+        <span>${n.date ? fmtDateHeading(n.date) : ""}</span>
+        <button class="heart-btn ${n.liked ? "on" : ""}" data-like="${esc(n.id)}">${n.liked ? "❤️ 고마워요" : "🤍 고마워요"}</button>
+      </div>
+    </div>`;
 }
 
 function renderAddForm(){
   return `
+    ${cheerCardHTML()}
     <div class="card">
       <div class="field-label">날짜</div>
       <input type="date" id="f-date" value="${esc(form.date)}" />
@@ -561,6 +648,104 @@ function bindHistory(){
     render();
     showToast("지웠어요");
     syncSoon();
+  }));
+}
+
+function renderCheer(){
+  const presets = ["엄마","아빠"];
+  const isCustom = !presets.includes(noteForm.from);
+  const list = sortedNotes();
+  return `
+    <div class="card">
+      <div class="field-label">💌 응원 메모 남기기</div>
+      <p class="help">남긴 메모는 아이 앱의 「기록하기」 화면 맨 위에 크게 보여요. 드라이브에 연결돼 있으면 아이 폰에도 바로 전해져요.</p>
+      <div class="field-label">보내는 사람</div>
+      <div class="chip-row" id="n-from">
+        ${presets.map(p => `<button type="button" class="pick-chip ${noteForm.from===p?"selected":""}" data-from="${p}">${p}</button>`).join("")}
+        <button type="button" class="pick-chip ${isCustom?"selected":""}" data-from="">직접 입력</button>
+      </div>
+      ${isCustom ? `<input type="text" id="n-custom" style="margin-top:8px" maxlength="20" placeholder="예: 할머니, 이모" value="${esc(noteForm.from)}" />` : ""}
+      <div class="field-label">스티커</div>
+      <div class="chip-row" id="n-stk">
+        ${STICKERS.map(k => `<button type="button" class="stk-chip ${noteForm.sticker===k?"selected":""}" data-stk="${k}">${k}</button>`).join("")}
+      </div>
+      <div class="field-label">메모</div>
+      <textarea id="n-text" maxlength="500" rows="3" placeholder="예: 오늘 수학 문제 끝까지 푼 거 정말 대단해! 저녁에 맛있는 거 먹자 😊">${esc(noteForm.text)}</textarea>
+      <div class="chip-row" id="n-phrases" style="margin-top:8px">
+        ${PHRASES.map(t => `<button type="button" class="phrase-chip" data-ph="${esc(t)}">${esc(t)}</button>`).join("")}
+      </div>
+      <button class="save-btn" id="n-save">응원 메모 보내기</button>
+    </div>
+
+    <div class="field-label" style="margin:4px 2px 8px">지금까지 받은 응원 ${list.length ? `(${list.length})` : ""}</div>
+    ${list.length ? list.map(n => `
+      <div class="note-card">
+        <div class="stk">${esc(n.sticker || "💛")}</div>
+        <div style="flex:1;min-width:0">
+          <div class="txt">${esc(n.text)}</div>
+          <div class="meta">
+            <span>${esc(n.from || "가족")} · ${n.date ? fmtShort(n.date) : ""}</span>
+            <button class="heart-btn ${n.liked ? "on" : ""}" data-like="${esc(n.id)}" style="padding:2px 9px;font-size:11.5px">${n.liked ? "❤️" : "🤍"}</button>
+            ${notePend.add.some(x => x.id === n.id) && connected() ? `<span class="tag wait">전송 대기</span>` : ""}
+          </div>
+        </div>
+        <button class="del-btn" data-ndel="${esc(n.id)}" aria-label="메모 삭제">✕</button>
+      </div>`).join("") : `<div class="empty"><div class="emoji">💌</div><div class="msg">아직 응원 메모가 없어요.<br>첫 응원을 남겨 보세요!</div></div>`}
+  `;
+}
+
+function bindCheer(){
+  document.querySelectorAll("[data-like]").forEach(btn => btn.addEventListener("click", () => {
+    const n = notes.find(x => x.id === btn.dataset.like);
+    if (!n || n.liked) return;
+    n.liked = true;
+    const p = notePend.add.find(x => x.id === n.id);
+    if (p) p.liked = true; else notePend.like.push(n.id);
+    noteSeen.add(n.id); save(K.noteSeen, [...noteSeen]);
+    persist(); render(); showToast("❤️ 고마운 마음을 전했어요"); syncSoon();
+  }));
+  if (!document.getElementById("n-text")) return;
+  document.querySelectorAll("#n-from .pick-chip").forEach(c => c.addEventListener("click", () => {
+    noteForm.from = c.dataset.from; render();
+    const ci = document.getElementById("n-custom"); if (ci) ci.focus();
+  }));
+  const ci = document.getElementById("n-custom");
+  if (ci) ci.addEventListener("input", e => { noteForm.from = e.target.value; });
+  document.querySelectorAll("#n-stk .stk-chip").forEach(c => c.addEventListener("click", () => {
+    noteForm.sticker = c.dataset.stk;
+    document.querySelectorAll("#n-stk .stk-chip").forEach(x => x.classList.toggle("selected", x === c));
+  }));
+  const ta = document.getElementById("n-text");
+  ta.addEventListener("input", e => { noteForm.text = e.target.value; });
+  document.querySelectorAll("#n-phrases .phrase-chip").forEach(c => c.addEventListener("click", () => {
+    noteForm.text = noteForm.text.trim() ? noteForm.text.trim() + " " + c.dataset.ph : c.dataset.ph;
+    ta.value = noteForm.text; ta.focus();
+  }));
+  document.getElementById("n-save").addEventListener("click", () => {
+    const text = noteForm.text.trim();
+    const from = (noteForm.from || "").trim();
+    if (!from){ showToast("보내는 사람을 넣어 주세요"); return; }
+    if (!text){ showToast("응원 메모를 적어 주세요"); return; }
+    const note = { id: uid(), date: todayStr(), from, sticker: noteForm.sticker, text, liked: false, createdAt: Date.now() };
+    notes.push(note); notePend.add.push(note);
+    noteSeen.add(note.id); save(K.noteSeen, [...noteSeen]);   // 내가 쓴 메모는 내 기기에서 NEW로 안 보이게
+    save(K.noteFrom, from);
+    noteForm.text = "";
+    persist(); render();
+    if (connected()){
+      showToast("응원을 보내는 중… 💌");
+      syncNow().then(r => showToast(r && !noteServerOld ? "응원 메모를 보냈어요 💌" : "기기에 저장했어요 · 드라이브에는 나중에 보내요"));
+    } else showToast("저장했어요 💌 (이 기기에만 · 설정에서 드라이브 연결)");
+  });
+  document.querySelectorAll("[data-ndel]").forEach(btn => btn.addEventListener("click", () => {
+    const id = btn.dataset.ndel;
+    const n = notes.find(x => x.id === id);
+    if (!n || !confirm(`「${n.text.slice(0,20)}」\n이 응원 메모를 지울까요?`)) return;
+    notes = notes.filter(x => x.id !== id);
+    notePend.like = notePend.like.filter(x => x !== id);
+    if (notePend.add.some(x => x.id === id)) notePend.add = notePend.add.filter(x => x.id !== id);
+    else notePend.del.push(id);
+    persist(); render(); showToast("지웠어요"); syncSoon();
   }));
 }
 
@@ -729,6 +914,7 @@ if (connected()) syncNow();   // 드라이브(시트)에서 최신 기록을 받
 window.addEventListener("online", () => syncNow());
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") syncNow(); });
 setInterval(() => { if (pendingCount() && navigator.onLine) syncNow(); }, 60000);
+setInterval(() => { if (connected() && document.visibilityState === "visible" && navigator.onLine) syncNow(); }, 5 * 60000);   // 켜 둔 동안에도 새 응원 메모 받기
 </script>
 </body>
 </html>

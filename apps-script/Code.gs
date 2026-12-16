@@ -5,6 +5,7 @@
  *  - 내 구글 드라이브에 「study」 폴더를 만들고, 그 안의 「학습기록」 시트에 기록을 쌓아요.
  *  - 앱에서 기록을 저장·삭제하면 이 스크립트가 시트에 반영하고, 앱을 열면 시트 내용을 돌려줘요.
  *  - 각 기록에는 고유 ID(L열)가 붙어서, 삭제는 행 번호가 아니라 ID로 해요.
+ *  - 부모님이 남긴 응원 메모는 같은 시트의 「응원메모」 탭에 저장돼요.
  *  - 연결 키가 맞아야만 읽고 쓸 수 있어요(주소를 알아도 키 없이는 못 씀).
  *
  * 처음 한 번
@@ -18,6 +19,9 @@ const FOLDER_NAME = 'study';
 const SHEET_NAME = '학습기록';         // 스프레드시트 파일 이름
 const TAB_LOG = '기록';
 const TAB_EXAM = '시험일정';
+const TAB_NOTE = '응원메모';
+const NOTE_HEADERS = ['날짜', '보낸 사람', '스티커', '메모', '하트', '등록시각', 'ID'];
+const NOTE_NCOL = NOTE_HEADERS.length;   // 7, ID는 G열
 const TZ = 'Asia/Seoul';
 const HEADERS = ['날짜', '요일', '과목', '학습범위', '목표시간(분)', '실제시간(분)', '집중도', '완료여부', '오답노트', '비고', '등록시각', 'ID'];
 const NCOL = HEADERS.length;           // 12, ID는 L열
@@ -58,7 +62,11 @@ function doPost(e) {
       if (Array.isArray(req.del) && req.del.length) deleteRows_(log, req.del);
       const examTab = ss.getSheetByName(TAB_EXAM);
       if (Array.isArray(req.exams)) writeExams_(examTab, req.exams);
-      return out_({ ok: true, entries: readRows_(log), exams: readExams_(examTab), at: Date.now() });
+      const noteTab = ss.getSheetByName(TAB_NOTE);
+      if (Array.isArray(req.noteAdd) && req.noteAdd.length) addNotes_(noteTab, req.noteAdd);
+      if (Array.isArray(req.noteLike) && req.noteLike.length) likeNotes_(noteTab, req.noteLike);
+      if (Array.isArray(req.noteDel) && req.noteDel.length) deleteNotes_(noteTab, req.noteDel);
+      return out_({ ok: true, entries: readRows_(log), exams: readExams_(examTab), notes: readNotes_(noteTab), at: Date.now() });
     } finally {
       lock.releaseLock();
     }
@@ -168,6 +176,68 @@ function readExams_(sh) {
     .filter(function (x) { return x.start; });
 }
 
+/* ---------- 응원 메모 ---------- */
+
+function noteIds_(sh) {
+  const last = sh.getLastRow();
+  if (last < 2) return [];
+  return sh.getRange(2, NOTE_NCOL, last - 1, 1).getValues().map(function (r) { return String(r[0] || ''); });
+}
+
+function addNotes_(sh, list) {
+  const have = new Set(noteIds_(sh));
+  const rows = [];
+  list.forEach(function (n) {
+    if (!n || !n.id || have.has(String(n.id)) || !String(n.text || '').trim()) return;
+    have.add(String(n.id));
+    rows.push([
+      String(n.date || ''),
+      String(n.from || '').slice(0, 20),
+      String(n.sticker || '').slice(0, 8),
+      String(n.text || '').slice(0, 500),
+      n.liked ? 'Y' : 'N',
+      new Date(Number(n.createdAt) || Date.now()),
+      String(n.id)
+    ]);
+  });
+  if (!rows.length) return;
+  const start = sh.getLastRow() + 1;
+  sh.getRange(start, 1, rows.length, 1).setNumberFormat('@');
+  sh.getRange(start, 1, rows.length, NOTE_NCOL).setValues(rows);
+}
+
+function likeNotes_(sh, ids) {
+  const like = new Set(ids.map(String));
+  noteIds_(sh).forEach(function (id, i) {
+    if (like.has(id)) sh.getRange(i + 2, 5).setValue('Y');
+  });
+}
+
+function deleteNotes_(sh, ids) {
+  const del = new Set(ids.map(String));
+  const col = noteIds_(sh);
+  for (let i = col.length - 1; i >= 0; i--) {
+    if (del.has(col[i])) sh.deleteRow(i + 2);
+  }
+}
+
+function readNotes_(sh) {
+  const last = sh.getLastRow();
+  if (last < 2) return [];
+  const tz = sh.getParent().getSpreadsheetTimeZone() || TZ;
+  return sh.getRange(2, 1, last - 1, NOTE_NCOL).getValues().map(function (r) {
+    return {
+      id: String(r[6] || ''),
+      date: r[0] instanceof Date ? Utilities.formatDate(r[0], tz, 'yyyy-MM-dd') : String(r[0] || '').trim(),
+      from: String(r[1] || ''),
+      sticker: String(r[2] || ''),
+      text: String(r[3] || ''),
+      liked: r[4] === 'Y',
+      createdAt: r[5] instanceof Date ? r[5].getTime() : (Number(r[5]) || 0)
+    };
+  }).filter(function (n) { return n.id && n.text; });
+}
+
 /* ---------- 드라이브 폴더·시트 준비 ---------- */
 
 function folder_() {
@@ -209,6 +279,13 @@ function book_() {
     ex.getRange(1, 1, 1, 3).setValues([['시험 이름', '시작일', '종료일']]).setFontWeight('bold');
     ex.setFrozenRows(1);
     ex.getRange('B:C').setNumberFormat('@');
+  }
+  let nt = ss.getSheetByName(TAB_NOTE);
+  if (!nt) {
+    nt = ss.insertSheet(TAB_NOTE);
+    nt.getRange(1, 1, 1, NOTE_NCOL).setValues([NOTE_HEADERS]).setFontWeight('bold');
+    nt.setFrozenRows(1);
+    nt.getRange('A:A').setNumberFormat('@');
   }
   return ss;
 }
